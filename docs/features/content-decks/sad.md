@@ -217,16 +217,61 @@ Feature-specific concepts are called out; everything else keeps the foundation's
 
 ## 9. Architecture decisions
 
-<!-- pending Socratic walk -->
+| # | Title | Status | Section |
+|---|---|---|---|
+| 0001 | Model Phrase and Q&A cards as one table-per-hierarchy with a discriminator | Accepted | §4, §5 |
+| 0002 | Fork a built-in deck by eager deep copy on first edit | Accepted | §4, §6 |
+| 0003 | Store built-in decks as owner-less system decks in the shared deck store | Accepted | §5, §8 |
+| 0004 | Enforce deck/card ownership authorization in the Application layer | Accepted | §4, §8 |
+| 0005 | Rate-limit writes with a per-user sliding-window counter | Accepted | §8 |
+| 0006 | Respond to account deletion by soft-deleting and anonymizing content | Accepted | §8 |
+| 0007 | Model deck categories as a fixed application-level enum | Accepted | §8 |
+| 0008 | Guard in-place edits with an EF Core optimistic concurrency token | Accepted | §8 |
+
+ADR files live under `docs/features/content-decks/adr/NNNN-<title>.md`.
 
 ## 10. Quality requirements
 
-<!-- pending Socratic walk -->
+**QG-1. Curated-library integrity**
+- **When:** a User edits any card in a built-in deck they have not yet forked.
+- **Then:** the shared built-in deck is unchanged for every other User, and the edit lands on a new, fully-independent owned copy — "a copy-on-edit fork never mutates the original built-in deck, verified for every edit path" (spec §6 Consistency).
+- **How verify:** integration test on *every* edit path asserting the built-in original row is unchanged after a fork (enforced by the domain layer); the fork write path holds p95 ≤ 300 ms on the create/edit write path (production APM trace).
+
+**QG-2. Ownership security**
+- **When:** a User attempts to edit or delete a deck/card they do not own, or attempts to delete a built-in deck.
+- **Then:** the action is denied with a permission error and no data is mutated (AC-05).
+- **How verify:** integration tests covering cross-tenant edit/delete and built-in-delete denial; security review of the application-layer authorization (ADR-0004).
+
+**QG-3. Read performance**
+- **When:** a User browses and filters the deck library (by category, and Q&A cards by Technical/HR tag).
+- **Then:** the read path holds p95 ≤ 200 ms (spec §6 read path).
+- **How verify:** production APM trace on the read path; CI smoke test sustaining ≥ 20 req/s per instance (spec §6 throughput).
 
 ## 11. Risks and technical debt
 
-<!-- pending Socratic walk -->
+| Risk / debt | Severity | Mitigation | Owner |
+|---|---|---|---|
+| Rate limiter is per-instance (in-memory), so the 60/min cap is not global under a horizontally-scaled API | Medium | move the counter to a shared/distributed store when the API scales beyond one instance (ADR-0005) | Backend |
+| Soft-deleted content lingers until a purge policy is defined; residual coupling with `user-auth` | Medium | confirm hard-purge vs permanent-anonymize when `user-auth` fixes its account-deletion contract (ADR-0006) | Tech Lead |
+| No hard cap on cards per deck or decks per User in v1 | Low | revisit indexing/partitioning if large decks approach the 200 ms read budget (spec §8 OQ) | Tech Lead |
+| Content model may not fit real authoring behavior | Low | monitor blocked-save rate (KPI content-error-rate); target < 5% after 30 days | Product |
+| Open architectural decision: in-place Phrase↔Q&A card conversion | Open question | Resolve before `tasks`; default is delete-and-recreate only, no in-place type conversion in v1 (spec §8) | Product |
+
+**Accepted debt (acceptable in v1, plan to fix later):**
+- The eager deep-copy fork duplicates storage — copies every card of a built-in deck up front, even cards the User never edits (ADR-0002). OK for v1.
+- No provenance link from a forked deck back to its source built-in deck (ADR-0002) — needed only if "reconcile updated curated content into forks" is wanted later.
 
 ## 12. Glossary
 
-<!-- pending Socratic walk -->
+| Term | Meaning |
+|---|---|
+| Deck | A named, user-owned collection of Cards grouped by topic/category. Owned by exactly one User (including the personal copy created when a User edits a built-in deck). |
+| Card | A single unit of practice content in a Deck; one of two subtypes — Phrase card or Q&A card. |
+| Phrase card | A Card holding an English phrase/chunk, its meaning, and one or more example sentences (an example is required — AC-03). |
+| Q&A card | A Card holding an interview question, a model answer, key phrases, and a Technical or HR tag (the tag is required — AC-04). |
+| Built-in deck | A curated Deck shipped as starter content; represented as an owner-less system deck. Read by all Users, never deleted, forked on edit — never mutated in place. |
+| Curated library | The whole set of built-in decks shipped with the app. |
+| Fork (copy-on-edit) | The eager deep copy of a built-in deck + all its cards into a new owned deck, triggered by a User's first edit of that built-in deck (AC-06, ADR-0002). |
+| Owner-less / system deck | A built-in deck row with a null-owner sentinel; the fact the authorization layer keys on for read-all / no-direct-mutation / deny-delete (ADR-0003, ADR-0004). |
+| Technical / HR tag | The required classification on a Q&A card (technical interview vs HR/behavioral), and a filter axis for browsing (AC-11). |
+| Category | The predefined topic a Deck belongs to; a fixed application-level enum and a browse filter (AC-01, AC-11, ADR-0007). |
