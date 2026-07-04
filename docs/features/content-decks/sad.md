@@ -137,7 +137,50 @@ C4Container
 
 ## 6. Runtime view
 
-<!-- pending Socratic walk -->
+Seed flows for the two most architecturally critical scenarios; the `sequences` stage covers every remaining §5 AC (delete guards AC-05/AC-07, browse/filter AC-09/AC-11, account-deletion AC-08). Participants are the §5 containers; messages are semantic (no HTTP verbs/paths — those arrive at the `api` stage).
+
+**Critical flow 1: Edit a built-in deck → fork on first edit (AC-06)**
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant SPA as Web SPA
+    participant API as Backend API
+    participant Store as Database
+    User->>SPA: Edits a card in a built-in deck
+    SPA->>API: Save edit (built-in deck)
+    API->>Store: Load deck + owner
+    Store-->>API: Deck (owner is null → built-in)
+    Note over API: Owner is null → fork instead of mutate
+    API->>Store: Deep-copy deck + all cards, stamp caller as owner, apply edit (one transaction)
+    Store-->>API: Forked owned deck saved
+    API-->>SPA: Saved to your own copy
+    SPA-->>User: Confirmation ("saved to your copy")
+```
+
+**Critical flow 2: Add a Q&A card with validation (AC-02, AC-04)**
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant SPA as Web SPA
+    participant API as Backend API
+    participant Store as Database
+    User->>SPA: Submits a Q&A card (question, answer, tag?)
+    SPA->>API: Add card to deck
+    API->>Store: Load deck + owner
+    Store-->>API: Deck
+    Note over API: Authorize caller owns deck; check rate limit
+    alt Missing Technical/HR tag
+        API-->>SPA: Rejected — must be tagged Technical or HR
+        SPA-->>User: Validation error
+    else Valid
+        API->>Store: Persist card
+        Store-->>API: Saved
+        API-->>SPA: Card added
+        SPA-->>User: Confirmation
+    end
+```
 
 ## 7. Deployment view
 
