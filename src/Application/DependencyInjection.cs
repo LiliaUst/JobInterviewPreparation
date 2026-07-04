@@ -1,3 +1,4 @@
+using Application.ContentDecks.AddCard;
 using Application.ContentDecks.BrowseLibrary;
 using Application.ContentDecks.CreateDeck;
 using Application.ContentDecks.RateLimiting;
@@ -13,6 +14,8 @@ public static class DependencyInjection
 
         services.AddScoped<CreateDeckHandler>();
         services.AddScoped<BrowseLibraryHandler>();
+        services.AddScoped<AddPhraseCardHandler>();
+        services.AddScoped<AddQACardHandler>();
 
         return services;
     }
