@@ -197,7 +197,23 @@ content-decks ships inside the foundation's single deployment unit: a **stateles
 
 ## 8. Crosscutting concepts
 
-<!-- pending Socratic walk -->
+Feature-specific concepts are called out; everything else keeps the foundation's conventions (`architecture-map.md` §Conventions).
+
+| Concept | Convention | Where defined |
+| Authentication | token-based via `user-auth`; the API consumes the identity, issues none | foundation / §3 |
+| Authorization | application-layer ownership check per mutation; null-owner (built-in) → read-all, fork-on-edit, deny-delete | ADR-0004, §4 |
+| Validation | domain guard clauses — Phrase card requires an example sentence (AC-03), Q&A card requires a Technical/HR tag (AC-04) — surfaced as ProblemDetails | here |
+| Error handling | domain sentinel → ProblemDetails (RFC 7807) envelope via middleware | foundation convention |
+| ID strategy | app-generated GUID v7 (`Guid.CreateVersion7()`) | foundation convention |
+| Rate limiting | per-User sliding window, one shared counter over deck-create + card-create + fork, 60/min | ADR-0005 |
+| Data lifecycle | soft-delete + anonymize on account deletion (AC-08) via an EF Core global query filter | ADR-0006 |
+| Categories | fixed application-level enum, indexable filter column | ADR-0007 |
+| Concurrency | EF Core optimistic concurrency token (`rowversion`) on the edit path (AC-10) | ADR-0008 |
+| Fork atomicity | deck + all cards deep-copied in one transaction | ADR-0002, §6 |
+| Card model | table-per-hierarchy, `CardType` discriminator | ADR-0001, §5 |
+| Logging | structured, field `module=ContentDecks` | foundation convention |
+| Internationalisation | N/A — single language (English study content) in v1 | — |
+| Observability | APM spans on the API request boundary | §7 |
 
 ## 9. Architecture decisions
 
