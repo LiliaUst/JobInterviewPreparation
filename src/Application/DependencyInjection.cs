@@ -1,3 +1,4 @@
+using Application.ContentDecks.CreateDeck;
 using Application.ContentDecks.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -8,6 +9,8 @@ public static class DependencyInjection
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
         services.AddSingleton<IWriteRateLimitGuard, SlidingWindowWriteRateLimitGuard>();
+
+        services.AddScoped<CreateDeckHandler>();
 
         return services;
     }

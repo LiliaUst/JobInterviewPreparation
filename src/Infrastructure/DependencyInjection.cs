@@ -1,3 +1,4 @@
+using Domain;
 using Domain.Cards;
 using Domain.Decks;
 using Infrastructure.ContentDecks;
@@ -17,6 +18,8 @@ public static class DependencyInjection
 
         services.AddScoped<IDeckRepository, DeckRepository>();
         services.AddScoped<ICardRepository, CardRepository>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+        services.AddSingleton(TimeProvider.System);
 
         return services;
     }
