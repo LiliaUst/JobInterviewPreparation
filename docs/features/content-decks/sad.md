@@ -200,6 +200,7 @@ content-decks ships inside the foundation's single deployment unit: a **stateles
 Feature-specific concepts are called out; everything else keeps the foundation's conventions (`architecture-map.md` §Conventions).
 
 | Concept | Convention | Where defined |
+|---|---|---|
 | Authentication | token-based via `user-auth`; the API consumes the identity, issues none | foundation / §3 |
 | Authorization | application-layer ownership check per mutation; null-owner (built-in) → read-all, fork-on-edit, deny-delete | ADR-0004, §4 |
 | Validation | domain guard clauses — Phrase card requires an example sentence (AC-03), Q&A card requires a Technical/HR tag (AC-04) — surfaced as ProblemDetails | here |
