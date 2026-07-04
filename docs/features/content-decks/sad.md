@@ -99,7 +99,41 @@ The stack is fixed by the greenfield foundation (`architecture-map.md`), so the 
 
 ## 5. Building block view
 
-<!-- pending Socratic walk -->
+**Clean/layered** (Domain → Application → Infrastructure → Api), per the foundation. content-decks is a vertical slice across those layers plus a `web/` feature folder; the domain depends only on repository ports, Infrastructure implements them, and the Api is the composition root. No divergence from the convention, so no ADR.
+
+**Internal decomposition:**
+
+```
+src/Domain/                        Deck, Card, PhraseCard, QACard entities; CardType + InterviewTag enums;
+                                   ownership + subtype invariants; IDeckRepository, ICardRepository (ports)
+src/Application/ContentDecks/      use cases: CreateDeck, AddPhraseCard, AddQACard, EditCard, DeleteCard,
+                                   DeleteDeck, ForkBuiltInDeck, BrowseLibrary; ownership authz; rate-limit guard
+src/Infrastructure/ContentDecks/   EF Core table-per-hierarchy card mapping, repository impls, migrations
+src/Api/                           deck + card endpoints; ProblemDetails (RFC 7807) error mapping
+web/src/features/content-decks/    library browse/filter, deck editor, card forms (shadcn/ui + TanStack Query)
+```
+
+**C4 Container (L2):**
+
+```mermaid
+C4Container
+    title content-decks — Containers
+
+    Person(user, "User", "Studies and authors decks & cards")
+
+    Container_Boundary(app, "content-decks") {
+        Container(spa, "Web SPA", "React + Vite + TypeScript", "Library browse/filter, deck editor, card forms")
+        Container(api, "Backend API", "ASP.NET Core (.NET 10)", "Endpoints, use cases, ownership authz, domain rules")
+        ContainerDb(db, "Database", "SQL Server", "Decks & cards (table-per-hierarchy), owner-less built-in rows")
+    }
+
+    System_Ext(auth, "User authentication (user-auth)", "Supplies the authenticated User identity")
+
+    Rel(user, spa, "Browses, authors, edits", "HTTPS")
+    Rel(spa, api, "Calls", "HTTPS / JSON")
+    Rel(api, db, "Reads / writes", "EF Core")
+    Rel(api, auth, "Authorizes the caller", "in-process")
+```
 
 ## 6. Runtime view
 
