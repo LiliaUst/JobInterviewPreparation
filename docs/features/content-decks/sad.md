@@ -184,7 +184,16 @@ sequenceDiagram
 
 ## 7. Deployment view
 
-<!-- pending Socratic walk -->
+content-decks ships inside the foundation's single deployment unit: a **stateless ASP.NET Core API** (horizontally scalable, sized to hold ≥ 20 req/s per instance) serving the **React SPA static build**, backed by **one SQL Server instance**. There is no background worker — every flow is synchronous request/response, and the copy-on-edit fork is a synchronous DB transaction. Availability target: **99.5%** (monthly SLO window).
+
+**Monitoring:**
+- Metrics: p95 latency on the write path (create/edit) and read path (browse/filter); rate-limit rejection count per User; blocked-save (validation) event count — the last feeds the KPI content-error-rate.
+- Alerts: sustained p95 write > 300 ms or read > 200 ms → warn; availability < 99.5% over the monthly window → page.
+- Tracing: APM spans on the API request boundary (the source for the spec §6 latency measurements).
+
+**Scaling thresholds:**
+- A single SQL Server instance is comfortable for v1 volumes; no hard cap on cards per deck or decks per User in v1 (spec §8 OQ default) — revisit partitioning/indexing if large-deck load times approach the 200 ms read budget.
+- The API is stateless → scale out horizontally to sustain the ≥ 20 req/s per-instance throughput target.
 
 ## 8. Crosscutting concepts
 
