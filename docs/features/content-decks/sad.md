@@ -137,9 +137,31 @@ C4Container
 
 ## 6. Runtime view
 
-Seed flows for the two most architecturally critical scenarios; the `sequences` stage covers every remaining §5 AC (delete guards AC-05/AC-07, browse/filter AC-09/AC-11, account-deletion AC-08). Participants are the §5 containers; messages are semantic (no HTTP verbs/paths — those arrive at the `api` stage).
+Eight flows cover every §4 user story and every §5 acceptance criterion (use-case + AC coverage table follows the flows). Participants are the §5 containers; messages are semantic (no HTTP verbs/paths — those arrive at the `api` stage).
 
-**Critical flow 1: Edit a built-in deck → fork on first edit (AC-06)**
+**Critical flow 1: Browse and filter the library (AC-09, AC-11)**
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant SPA as Web SPA
+    participant API as Backend API
+    participant Store as Database
+    User->>SPA: Opens the deck library
+    SPA->>API: Request library (no filters)
+    API->>Store: Read curated decks union owned decks
+    Store-->>API: Decks (curated + personal)
+    API-->>SPA: Library contents
+    SPA-->>User: Shows curated built-in decks (AC-09)
+    User->>SPA: Filters by category, and Q&A cards by Technical/HR tag
+    SPA->>API: Request library (category + tag filters)
+    API->>Store: Read decks/cards matching filters
+    Store-->>API: Filtered decks and cards
+    API-->>SPA: Filtered results
+    SPA-->>User: Shows matching decks and tagged cards (AC-11)
+```
+
+**Critical flow 2: Edit a built-in deck → fork on first edit (AC-06)**
 
 ```mermaid
 sequenceDiagram
@@ -158,7 +180,50 @@ sequenceDiagram
     SPA-->>User: Confirmation ("saved to your copy")
 ```
 
-**Critical flow 2: Add a Q&A card with validation (AC-02, AC-04)**
+**Critical flow 3: Create a personal deck (AC-01)**
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant SPA as Web SPA
+    participant API as Backend API
+    participant Store as Database
+    User->>SPA: Submits new deck (name + category)
+    SPA->>API: Create deck
+    Note over API: Check rate limit (shared counter, ADR-0005)
+    API->>Store: Persist deck, owner = caller
+    Note over API,Store: persists Deck (owner-stamped, category)
+    Store-->>API: Deck created
+    API-->>SPA: Deck created
+    SPA-->>User: Confirmation
+```
+
+**Critical flow 4: Add a phrase card with validation (AC-03)**
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant SPA as Web SPA
+    participant API as Backend API
+    participant Store as Database
+    User->>SPA: Submits a phrase card (chunk, meaning, example?)
+    SPA->>API: Add card to deck
+    API->>Store: Load deck + owner
+    Store-->>API: Deck
+    Note over API: Authorize caller owns deck, check rate limit
+    alt Missing example sentence
+        API-->>SPA: Rejected — a phrase card requires at least one example sentence
+        SPA-->>User: Validation error
+    else Valid
+        API->>Store: Persist card
+        Note over API,Store: persists Card (PhraseCard subtype)
+        Store-->>API: Saved
+        API-->>SPA: Card added
+        SPA-->>User: Confirmation
+    end
+```
+
+**Critical flow 5: Add a Q&A card with validation (AC-02, AC-04)**
 
 ```mermaid
 sequenceDiagram
@@ -170,7 +235,7 @@ sequenceDiagram
     SPA->>API: Add card to deck
     API->>Store: Load deck + owner
     Store-->>API: Deck
-    Note over API: Authorize caller owns deck; check rate limit
+    Note over API: Authorize caller owns deck, check rate limit
     alt Missing Technical/HR tag
         API-->>SPA: Rejected — must be tagged Technical or HR
         SPA-->>User: Validation error
@@ -181,6 +246,113 @@ sequenceDiagram
         SPA-->>User: Confirmation
     end
 ```
+
+**Critical flow 6: Edit own content — ownership check + in-place save (AC-05 edit, AC-10)**
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant SPA as Web SPA
+    participant API as Backend API
+    participant Store as Database
+    User->>SPA: Edits a deck or card
+    SPA->>API: Save edit
+    API->>Store: Load target + owner
+    Store-->>API: Target (deck/card + owner)
+    Note over API: Authorize caller owns the target
+    alt Caller does not own the target
+        API-->>SPA: Denied — you don't have permission to modify this
+        SPA-->>User: Permission error
+    else Caller owns the target
+        API->>Store: Save update in place (optimistic concurrency token, ADR-0008)
+        Note over API,Store: persists Deck/Card update (rowversion check)
+        Store-->>API: Saved, no fork created
+        API-->>SPA: Update saved
+        SPA-->>User: Confirmation
+    end
+```
+
+**Critical flow 7: Delete own content with guards (AC-05 delete, AC-07)**
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant SPA as Web SPA
+    participant API as Backend API
+    participant Store as Database
+    User->>SPA: Requests to delete a deck or card
+    SPA->>API: Delete deck/card
+    API->>Store: Load target + owner + card count (if deck)
+    Store-->>API: Target details
+    Note over API: Authorize caller owns the target
+    alt Caller does not own the target, or target is a built-in deck
+        API-->>SPA: Denied — you don't have permission to delete this (built-in decks can never be deleted)
+        SPA-->>User: Permission error
+    else Deleting an owned deck that still has cards
+        API-->>SPA: Blocked — remove or delete all cards in this deck first
+        SPA-->>User: Guard error
+    else Owned target, deletable
+        API->>Store: Delete target
+        Note over API,Store: removes Deck/Card row
+        Store-->>API: Deleted
+        API-->>SPA: Deleted
+        SPA-->>User: Confirmation
+    end
+```
+
+**Critical flow 8 (async): Account-deletion cascade (AC-08)**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Auth as User authentication (external)
+    participant Bus as Message bus
+    participant API as Backend API
+    participant Store as Database
+    Note over Auth,Bus: Trigger: user-auth completes an account deletion
+    Auth->>Bus: Publish account-deleted event
+    Bus->>API: Deliver account-deleted event
+    API->>API: Check idempotency key (skip if already processed)
+    API->>Store: Soft-delete and anonymize that account's decks and cards
+    Note over API,Store: persists Deck/Card soft-delete + anonymize (ADR-0006)
+    Store-->>API: Acknowledged
+    Note over API,Auth: retry 3 times with exponential backoff on failure
+    alt exhausted retries
+        API->>Bus: Route to dead-letter
+        Note over API,Bus: dead-letter after 3 failed attempts
+    end
+```
+
+**Use-case coverage (§4 → flow):**
+
+| User story | Flow(s) |
+|---|---|
+| US-01 Browse the curated library | Flow 1 |
+| US-02 Customize a built-in deck | Flow 2 |
+| US-03 Create a personal deck | Flow 3 |
+| US-04 Add a phrase card | Flow 4 |
+| US-05 Add a Q&A card | Flow 5 |
+| US-06 Edit my own content | Flow 6 (edit denial + in-place save); Flow 2 (fork-then-edit case) |
+| US-07 Delete my own content | Flow 7 (delete + guards); Flow 8 (account-deletion cascade) |
+| US-08 Organize decks by topic and interview type | Flow 1 (filter branch) |
+
+**AC coverage (§5 → flow / branch / N/A):**
+
+| AC | Covered by |
+|---|---|
+| AC-01 | Flow 3, happy path |
+| AC-02 | Flow 5, `else Valid` branch |
+| AC-03 | Flow 4, `alt Missing example sentence` branch |
+| AC-04 | Flow 5, `alt Missing Technical/HR tag` branch |
+| AC-05 | Flow 6, `alt Caller does not own the target` branch (edit); Flow 7, `alt … or target is a built-in deck` branch (delete + built-in-delete denial) |
+| AC-06 | Flow 2, happy path |
+| AC-07 | Flow 7, `else Deleting an owned deck that still has cards` branch |
+| AC-08 | Flow 8, happy path (async) |
+| AC-09 | Flow 1, happy path |
+| AC-10 | Flow 6, `else Caller owns the target` branch |
+| AC-11 | Flow 1, filter branch |
+
+No user story and no acceptance criterion is uncovered — every one maps to a dedicated flow or a named `alt`/`else` branch above.
 
 ## 7. Deployment view
 
