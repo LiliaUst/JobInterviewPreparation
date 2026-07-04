@@ -1,3 +1,4 @@
+using Application.ContentDecks.BrowseLibrary;
 using Application.ContentDecks.CreateDeck;
 using Application.ContentDecks.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +12,7 @@ public static class DependencyInjection
         services.AddSingleton<IWriteRateLimitGuard, SlidingWindowWriteRateLimitGuard>();
 
         services.AddScoped<CreateDeckHandler>();
+        services.AddScoped<BrowseLibraryHandler>();
 
         return services;
     }
