@@ -1,0 +1,16 @@
+.claude/*.local.md
+.worktrees/
+
+# .NET
+bin/
+obj/
+*.user
+
+# Node
+node_modules/
+web/dist/
+web/coverage/
+
+# OS
+.DS_Store
+Thumbs.db
