@@ -1,0 +1,645 @@
+openapi: 3.1.0
+
+info:
+  title: content-decks API
+  version: 0.1.0
+  description: |
+    Lets an authenticated User browse a curated library of interview-prep Decks and Cards
+    (Phrase cards and Q&A cards), author their own Decks/Cards, and edit curated content via
+    copy-on-edit — establishing the content foundation every downstream practice feature
+    (spaced repetition, AI critique, voice answers) builds on.
+
+servers:
+  - url: https://api.example.com
+    description: Production
+  - url: http://localhost
+    description: Local
+
+tags:
+  - name: Decks
+    description: Curated and owned Decks — browse, create, edit (with copy-on-edit fork), delete.
+  - name: Cards
+    description: Phrase and Q&A Cards belonging to a Deck.
+
+# Every operation requires a bearer token — content-decks has no public endpoint (spec §6.1).
+security:
+  - BearerAuth: []
+
+paths:
+  /api/v1/decks:
+    get:
+      summary: Browse the deck library (curated ∪ owned), optionally filtered by category
+      operationId: listDecks
+      tags: [Decks]
+      parameters:
+        - in: query
+          name: category
+          description: >-
+            Filter by topic/category (AC-11). # unresolved — see api-sync-report.md §Open
+            questions: concrete category values are not yet named in spec.md/data-model.md
+            (ADR-0007 fixes the list as app-code); placeholder values below.
+          schema: { $ref: "#/components/schemas/DeckCategory" }
+        - in: query
+          name: after
+          description: cursor — id of the last deck seen; the page starts after it
+          schema: { type: string, format: uuid }
+        - in: query
+          name: before
+          schema: { type: string, format: uuid }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: OK — curated decks unioned with the caller's own decks (AC-09, AC-11)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeckPage" }
+        "401":
+          $ref: "#/components/responses/Error"
+
+    post:
+      summary: Create a new personal deck (US-03)
+      operationId: createDeck
+      tags: [Decks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeckCreate" }
+            example:
+              name: "System Design Basics"
+              category: "system_design"
+      responses:
+        "201":
+          description: Created — the deck is recorded as owned by the caller (AC-01)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deck" }
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "429":
+          description: Shared 60/min write limit exceeded (spec §6.1, ADR-0005)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                type: "about:blank"
+                title: "Too Many Requests"
+                status: 429
+                detail: "You're creating content too fast — slow down and try again shortly."
+                code: "rate_limit.exceeded"
+
+  /api/v1/decks/{deckId}:
+    parameters:
+      - in: path
+        name: deckId
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Get one deck (curated or owned)
+      operationId: getDeck
+      tags: [Decks]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deck" }
+          headers:
+            ETag:
+              description: opaque `row_version` token (ADR-0008) — send back as `If-Match` on edit
+              schema: { type: string }
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+    patch:
+      summary: >-
+        Edit a deck's name/category (US-06). Owner edits in place (AC-10); editing a built-in
+        (not-yet-forked) deck creates a personal copy instead (AC-06) — see `DeckEditResult.forked`.
+      operationId: editDeck
+      tags: [Decks]
+      parameters:
+        - in: header
+          name: If-Match
+          required: true
+          description: the `ETag` from the last GET — guards against a stale concurrent edit (ADR-0008)
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeckEdit" }
+            example:
+              name: "System Design — Advanced"
+      responses:
+        "200":
+          description: Saved in place, or forked into a new owned copy — see `forked`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeckEditResult" }
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          description: Caller does not own this deck (AC-05)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                type: "about:blank"
+                title: "Forbidden"
+                status: 403
+                detail: "You don't have permission to modify this deck."
+                code: "deck.not_owned"
+        "404":
+          $ref: "#/components/responses/Error"
+        "412":
+          description: Stale `If-Match` — the deck changed since it was last read (ADR-0008)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                type: "about:blank"
+                title: "Precondition Failed"
+                status: 412
+                detail: "This deck changed since you last loaded it — reload and retry."
+                code: "concurrency.stale_version"
+        "429":
+          description: Shared 60/min write limit exceeded — a fork counts as a create (spec §6.1, ADR-0005)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+    delete:
+      summary: Delete an owned deck, if empty (US-07)
+      operationId: deleteDeck
+      tags: [Decks]
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          description: >-
+            Caller does not own this deck, or it is a built-in deck (built-in decks can never be
+            deleted — only forked, AC-05)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                type: "about:blank"
+                title: "Forbidden"
+                status: 403
+                detail: "You don't have permission to delete this deck."
+                code: "deck.delete_denied"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: The deck still has cards — remove or delete them first (AC-07)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                type: "about:blank"
+                title: "Conflict"
+                status: 409
+                detail: "Remove or delete all cards in this deck first."
+                code: "deck.has_cards"
+
+  /api/v1/decks/{deckId}/cards:
+    parameters:
+      - in: path
+        name: deckId
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Browse a deck's cards, optionally filtered by Technical/HR tag (AC-11)
+      operationId: listCards
+      tags: [Cards]
+      parameters:
+        - in: query
+          name: tag
+          description: filter Q&A cards by Technical/HR tag; Phrase cards have no tag and are excluded when set
+          schema: { $ref: "#/components/schemas/QATag" }
+        - in: query
+          name: after
+          schema: { type: string, format: uuid }
+        - in: query
+          name: before
+          schema: { type: string, format: uuid }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CardPage" }
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+    post:
+      summary: Add a Phrase card or a Q&A card to an owned deck (US-04, US-05)
+      description: >-
+        # assumption (no AC covers this directly) — adding a *new* card to a built-in deck the
+        caller has not yet forked is denied (`deck.not_owned`); the caller must fork first by
+        editing an existing card (AC-06) or create their own deck. Flagged in api-sync-report.md.
+      operationId: createCard
+      tags: [Cards]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CardCreate" }
+            example:
+              card_type: "phrase"
+              chunk: "get the ball rolling"
+              meaning: "to start something"
+              example_sentences: ["Let's get the ball rolling on the new project."]
+      responses:
+        "201":
+          description: Created — recorded in the deck and confirmed (AC-02)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Card" }
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          description: Caller does not own this deck (AC-05; includes an unforked built-in deck)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          description: Domain validation failed (AC-03 Phrase card, AC-04 Q&A card)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                missing_example_sentence:
+                  value:
+                    type: "about:blank"
+                    title: "Unprocessable Entity"
+                    status: 422
+                    detail: "A phrase card requires at least one example sentence."
+                    code: "card.missing_example_sentence"
+                missing_tag:
+                  value:
+                    type: "about:blank"
+                    title: "Unprocessable Entity"
+                    status: 422
+                    detail: "Every Q&A card must be tagged Technical or HR."
+                    code: "card.missing_tag"
+        "429":
+          description: Shared 60/min write limit exceeded (spec §6.1, ADR-0005)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /api/v1/decks/{deckId}/cards/{cardId}:
+    parameters:
+      - in: path
+        name: deckId
+        required: true
+        schema: { type: string, format: uuid }
+      - in: path
+        name: cardId
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Get one card
+      operationId: getCard
+      tags: [Cards]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Card" }
+          headers:
+            ETag:
+              description: opaque `row_version` token (ADR-0008) — send back as `If-Match` on edit
+              schema: { type: string }
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+    patch:
+      summary: >-
+        Edit a card's content (US-06). Owner edits in place (AC-10); editing a card in a built-in
+        (not-yet-forked) deck forks a personal copy of the whole deck first (AC-06) — see
+        `CardEditResult.forked` / `CardEditResult.deck_id`.
+      operationId: editCard
+      tags: [Cards]
+      parameters:
+        - in: header
+          name: If-Match
+          required: true
+          description: the `ETag` from the last GET — guards against a stale concurrent edit (ADR-0008)
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CardEdit" }
+            example:
+              meaning: "to begin a task or process"
+      responses:
+        "200":
+          description: Saved in place, or forked into a new owned deck — see `forked`/`deck_id`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CardEditResult" }
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          description: Caller does not own the target deck (AC-05)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          $ref: "#/components/responses/Error"
+        "412":
+          description: Stale `If-Match` — the card changed since it was last read (ADR-0008)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: Domain validation failed (AC-03, AC-04)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Shared 60/min write limit exceeded — a fork counts as a create (spec §6.1, ADR-0005)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+    delete:
+      summary: Delete an owned card (US-07)
+      operationId: deleteCard
+      tags: [Cards]
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          description: Caller does not own the target deck (AC-05)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          $ref: "#/components/responses/Error"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    Error:
+      description: Error — RFC 7807 ProblemDetails envelope with a `code` extension member
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    # Repo convention (architecture-map.md §Conventions): unified ProblemDetails (RFC 7807) via
+    # ASP.NET Core exception-handling middleware — "no ad-hoc error shapes." `code` is added as an
+    # extension member so it still satisfies the api skill's neutral `module.error_name` drift
+    # check (a machine-matchable code alongside the human-readable RFC 7807 fields).
+    Error:
+      type: object
+      required: [type, title, status, code]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          description: a URI identifying the problem type; "about:blank" when no specific URI exists
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: [string, "null"] }
+        instance: { type: [string, "null"] }
+        code:
+          type: string
+          pattern: "^[a-z_]+\\.[a-z_]+$"
+          description: neutral machine-readable error code (module.error_name), extension member
+          example: "deck.not_owned"
+        details:
+          type: [object, "null"]
+          description: optional structured context (e.g. field errors)
+
+    DeckCategory:
+      type: string
+      # unresolved — placeholder values; the real list is Product-owned app-code per ADR-0007.
+      # Save-as-OQ: spec.md §8 owner Product, due before `implement`.
+      enum: [system_design, behavioral, coding, communication]
+
+    QATag:
+      type: string
+      enum: [technical, hr]
+
+    Deck:
+      type: object
+      required: [id, category, name, is_built_in, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        category: { $ref: "#/components/schemas/DeckCategory" }
+        name: { type: string, maxLength: 200 }
+        is_built_in:
+          type: boolean
+          description: true when owner_id is NULL (ADR-0003) — the deck is curated, not yet forked by the caller
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    DeckCreate:
+      type: object
+      required: [name, category]
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 200 }
+        category: { $ref: "#/components/schemas/DeckCategory" }
+
+    DeckEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 200 }
+        category: { $ref: "#/components/schemas/DeckCategory" }
+
+    DeckEditResult:
+      type: object
+      required: [forked, deck]
+      additionalProperties: false
+      properties:
+        forked:
+          type: boolean
+          description: true when editing a built-in deck created a new personal copy (AC-06)
+        deck: { $ref: "#/components/schemas/Deck" }
+
+    DeckPage:
+      type: object
+      required: [items, has_next, has_prev]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Deck" }
+        has_next: { type: boolean }
+        has_prev: { type: boolean }
+        next_cursor: { type: [string, "null"], format: uuid }
+
+    PhraseCard:
+      type: object
+      required: [id, deck_id, card_type, chunk, meaning, example_sentences, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        deck_id: { type: string, format: uuid }
+        card_type: { type: string, const: phrase }
+        chunk: { type: string, maxLength: 200 }
+        meaning: { type: string, maxLength: 1000 }
+        example_sentences:
+          type: array
+          items: { type: string }
+          minItems: 1
+          description: JSON array in data-model.md's example_sentences_json; AC-03 requires ≥1
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    QACard:
+      type: object
+      required: [id, deck_id, card_type, question, model_answer, tag, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        deck_id: { type: string, format: uuid }
+        card_type: { type: string, const: qa }
+        question: { type: string, maxLength: 1000 }
+        model_answer: { type: string }
+        key_phrases:
+          type: array
+          items: { type: string }
+          default: []
+        tag: { $ref: "#/components/schemas/QATag" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    Card:
+      oneOf:
+        - { $ref: "#/components/schemas/PhraseCard" }
+        - { $ref: "#/components/schemas/QACard" }
+      discriminator:
+        propertyName: card_type
+        mapping:
+          phrase: "#/components/schemas/PhraseCard"
+          qa: "#/components/schemas/QACard"
+
+    PhraseCardCreate:
+      type: object
+      required: [card_type, chunk, meaning, example_sentences]
+      additionalProperties: false
+      properties:
+        card_type: { type: string, const: phrase }
+        chunk: { type: string, maxLength: 200 }
+        meaning: { type: string, maxLength: 1000 }
+        example_sentences:
+          type: array
+          items: { type: string }
+          minItems: 1
+
+    QACardCreate:
+      type: object
+      required: [card_type, question, model_answer, tag]
+      additionalProperties: false
+      properties:
+        card_type: { type: string, const: qa }
+        question: { type: string, maxLength: 1000 }
+        model_answer: { type: string }
+        key_phrases:
+          type: array
+          items: { type: string }
+          default: []
+        tag: { $ref: "#/components/schemas/QATag" }
+
+    CardCreate:
+      oneOf:
+        - { $ref: "#/components/schemas/PhraseCardCreate" }
+        - { $ref: "#/components/schemas/QACardCreate" }
+      discriminator:
+        propertyName: card_type
+        mapping:
+          phrase: "#/components/schemas/PhraseCardCreate"
+          qa: "#/components/schemas/QACardCreate"
+
+    PhraseCardEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        chunk: { type: string, maxLength: 200 }
+        meaning: { type: string, maxLength: 1000 }
+        example_sentences:
+          type: array
+          items: { type: string }
+          minItems: 1
+
+    QACardEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        question: { type: string, maxLength: 1000 }
+        model_answer: { type: string }
+        key_phrases:
+          type: array
+          items: { type: string }
+        tag: { $ref: "#/components/schemas/QATag" }
+
+    CardEdit:
+      oneOf:
+        - { $ref: "#/components/schemas/PhraseCardEdit" }
+        - { $ref: "#/components/schemas/QACardEdit" }
+
+    CardEditResult:
+      type: object
+      required: [forked, deck_id, card]
+      additionalProperties: false
+      properties:
+        forked:
+          type: boolean
+          description: true when editing a card in a built-in deck forked a new personal deck copy (AC-06)
+        deck_id:
+          type: string
+          format: uuid
+          description: the owning deck's id — a new id when `forked` is true
+        card: { $ref: "#/components/schemas/Card" }
+
+    CardPage:
+      type: object
+      required: [items, has_next, has_prev]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Card" }
+        has_next: { type: boolean }
+        has_prev: { type: boolean }
+        next_cursor: { type: [string, "null"], format: uuid }
