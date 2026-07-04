@@ -1,3 +1,6 @@
+using Domain.Cards;
+using Domain.Decks;
+using Infrastructure.ContentDecks;
 using Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -11,6 +14,9 @@ public static class DependencyInjection
     {
         services.AddDbContext<AppDbContext>(options =>
             options.UseSqlServer(configuration.GetConnectionString("Default")));
+
+        services.AddScoped<IDeckRepository, DeckRepository>();
+        services.AddScoped<ICardRepository, CardRepository>();
 
         return services;
     }

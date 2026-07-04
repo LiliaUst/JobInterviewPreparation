@@ -4,13 +4,17 @@ namespace Domain.Cards;
 
 public sealed class QACard : Card
 {
-    private readonly List<string> _keyPhrases;
+    private List<string> _keyPhrases = [];
 
     public override CardType CardType => CardType.QA;
-    public string Question { get; private set; }
-    public string ModelAnswer { get; private set; }
+    public string Question { get; private set; } = string.Empty;
+    public string ModelAnswer { get; private set; } = string.Empty;
     public IReadOnlyList<string> KeyPhrases => _keyPhrases;
     public QATag Tag { get; private set; }
+
+    private QACard()
+    {
+    }
 
     public QACard(Guid id, Guid deckId, string question, string modelAnswer, QATag? tag, IReadOnlyList<string>? keyPhrases, DateTimeOffset createdAt)
         : base(id, deckId, createdAt)

@@ -2,14 +2,18 @@ namespace Domain.Cards;
 
 public abstract class Card
 {
-    public Guid Id { get; }
-    public Guid DeckId { get; }
+    public Guid Id { get; private set; }
+    public Guid DeckId { get; private set; }
     public abstract CardType CardType { get; }
     public bool IsDeleted { get; private set; }
     public DateTimeOffset? DeletedAt { get; private set; }
-    public DateTimeOffset CreatedAt { get; }
+    public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; protected set; }
     public byte[] RowVersion { get; private set; } = [];
+
+    protected Card()
+    {
+    }
 
     protected Card(Guid id, Guid deckId, DateTimeOffset createdAt)
     {

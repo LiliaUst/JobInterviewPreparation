@@ -2,21 +2,25 @@ namespace Domain.Decks;
 
 public sealed class Deck
 {
-    private readonly List<Cards.Card> _cards = [];
+    private List<Cards.Card> _cards = [];
 
-    public Guid Id { get; }
+    public Guid Id { get; private set; }
     public Guid? OwnerId { get; private set; }
     public DeckCategory Category { get; private set; }
-    public string Name { get; private set; }
+    public string Name { get; private set; } = string.Empty;
     public bool IsDeleted { get; private set; }
     public DateTimeOffset? DeletedAt { get; private set; }
-    public DateTimeOffset CreatedAt { get; }
+    public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
     public byte[] RowVersion { get; private set; } = [];
 
     public IReadOnlyList<Cards.Card> Cards => _cards;
 
     public bool IsBuiltIn => OwnerId is null;
+
+    private Deck()
+    {
+    }
 
     public Deck(Guid id, Guid? ownerId, DeckCategory category, string name, DateTimeOffset createdAt)
     {

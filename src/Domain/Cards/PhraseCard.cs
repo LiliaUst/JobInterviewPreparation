@@ -4,12 +4,16 @@ namespace Domain.Cards;
 
 public sealed class PhraseCard : Card
 {
-    private readonly List<string> _exampleSentences;
+    private List<string> _exampleSentences = [];
 
     public override CardType CardType => CardType.Phrase;
-    public string Chunk { get; private set; }
-    public string Meaning { get; private set; }
+    public string Chunk { get; private set; } = string.Empty;
+    public string Meaning { get; private set; } = string.Empty;
     public IReadOnlyList<string> ExampleSentences => _exampleSentences;
+
+    private PhraseCard()
+    {
+    }
 
     public PhraseCard(Guid id, Guid deckId, string chunk, string meaning, IReadOnlyList<string> exampleSentences, DateTimeOffset createdAt)
         : base(id, deckId, createdAt)
