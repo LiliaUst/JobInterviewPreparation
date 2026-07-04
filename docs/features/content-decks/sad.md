@@ -4,7 +4,7 @@ owner: "Product/Tech Lead"
 reviewers: ["Tech Lead", "Security Lead"]
 updated_at: "2026-07-04"
 feature_size: "L"
-target_surfaces: []  # filled in §4 — subset of: backend-service | web-frontend | mobile-app | desktop-app | cli | worker | library-sdk. Read (never re-derived) by api/sequences/tasks/plan-tests/review → _shared/surfaces.md
+target_surfaces: [backend-service, web-frontend]  # Read (never re-derived) by api/sequences/tasks/plan-tests/review → _shared/surfaces.md
 ---
 
 # Software Architecture Document — content-decks
@@ -86,7 +86,16 @@ C4Context
 
 ## 4. Solution strategy
 
-<!-- pending Socratic walk -->
+The stack is fixed by the greenfield foundation (`architecture-map.md`), so the strategy lives in the **content model** and the **integrity/ownership mechanics**. Every tactical decision downstream traces to one of these pillars.
+
+**Target surfaces.** `backend-service` + `web-frontend` — a React SPA (browser) calling an ASP.NET Core API, exactly as the foundation fixes it. Recorded in frontmatter `target_surfaces`; foundation-determined, so it carries no ADR. The web surface **reuses** the existing design system (shadcn/ui + Tailwind + TanStack Query + React Router per `architecture-map.md` §Frontend) as an SPA — it designs no new UI foundation.
+
+**Top strategic choices (the seeds for ADRs):**
+
+1. **One card table, two subtypes (table-per-hierarchy)** — Phrase and Q&A cards share one `Cards` table with a `CardType` discriminator, so a deck's mixed cards browse and filter in one indexed read (serves QG-3 read-perf; the Technical/HR tag stays a first-class filterable column). Subtype invariants (AC-03/AC-04) are enforced in the domain layer. → **ADR-0001**.
+2. **Copy-on-edit = eager deep copy** — the first edit of a built-in deck copies the whole deck + all cards into a new owned deck and applies the edit there; the shared original is structurally never mutated (serves QG-1 integrity; satisfies AC-06 "fully independent" verbatim; AC-10 in-place thereafter). → **ADR-0002**.
+3. **Built-in decks are owner-less system decks in the shared store** — curated decks are rows with a null-owner sentinel in the same `Decks`/`Cards` tables; browse unions personal + built-in, a fork copies rows and stamps the new owner, and the card model is defined once. → **ADR-0003**.
+4. **Ownership authorization in the Application layer** — every mutation handler loads the target and checks the caller owns it before writing; null-owner (built-in) rejects direct mutation and routes to fork (AC-06) or denies delete (AC-05) (serves QG-2 security; the security-review surface is one layer). → **ADR-0004**.
 
 ## 5. Building block view
 
