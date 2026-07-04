@@ -1,0 +1,181 @@
+{
+  "slug": "content-decks",
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Promote staged Deck/Card migrations to live EF Core migrations",
+      "layer": "migration",
+      "deps": [],
+      "acs": [],
+      "dod": "The staged 01_create_decks and 02_create_cards migrations are promoted into the live migrations/ tree and apply and revert cleanly against SQL Server.",
+      "files_hint": [
+        "docs/features/content-decks/migrations/01_create_decks.up.sql",
+        "docs/features/content-decks/migrations/01_create_decks.down.sql",
+        "docs/features/content-decks/migrations/02_create_cards.up.sql",
+        "docs/features/content-decks/migrations/02_create_cards.down.sql"
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "Model Deck/Card domain entities, enums, and subtype invariants",
+      "layer": "domain",
+      "deps": [],
+      "acs": ["AC-03", "AC-04"],
+      "dod": "Unit tests assert PhraseCard rejects zero example sentences (AC-03), QACard rejects a missing Technical/HR tag (AC-04), and the repository ports (IDeckRepository, ICardRepository) compile against the entities.",
+      "files_hint": ["src/Domain/"]
+    },
+    {
+      "id": "T3",
+      "title": "Implement EF Core table-per-hierarchy mapping and repositories",
+      "layer": "infra",
+      "deps": ["T1", "T2"],
+      "acs": [],
+      "dod": "Integration tests confirm the TPH mapping round-trips Phrase and Q&A cards and the is_deleted global query filter (ADR-0006) excludes soft-deleted rows from every read.",
+      "files_hint": ["src/Infrastructure/ContentDecks/"]
+    },
+    {
+      "id": "T4",
+      "title": "Add the shared per-user sliding-window rate-limit guard",
+      "layer": "app",
+      "deps": [],
+      "acs": [],
+      "dod": "Unit tests confirm the shared counter (deck-create + card-create + fork, ADR-0005) blocks the 61st write within a minute and resets after the sliding window.",
+      "files_hint": ["src/Application/ContentDecks/RateLimiting/"]
+    },
+    {
+      "id": "T5",
+      "title": "Implement the CreateDeck use case",
+      "layer": "app",
+      "deps": ["T3", "T4"],
+      "acs": ["AC-01"],
+      "dod": "Integration test creates a deck for an authenticated User with no decks yet and asserts it is recorded and owned by the caller (AC-01).",
+      "files_hint": ["src/Application/ContentDecks/CreateDeck/"]
+    },
+    {
+      "id": "T6",
+      "title": "Implement the BrowseLibrary use case with category/tag filters",
+      "layer": "app",
+      "deps": ["T3"],
+      "acs": ["AC-09", "AC-11"],
+      "dod": "Integration test asserts the library response unions curated built-in decks with the caller's owned decks (AC-09) and supports category and Technical/HR tag filtering (AC-11).",
+      "files_hint": ["src/Application/ContentDecks/BrowseLibrary/"]
+    },
+    {
+      "id": "T7",
+      "title": "Implement AddPhraseCard / AddQACard use cases with domain validation",
+      "layer": "app",
+      "deps": ["T3", "T4"],
+      "acs": ["AC-02", "AC-03", "AC-04"],
+      "dod": "Integration tests assert a Q&A card with question/answer/tag saves successfully (AC-02), a phrase card without an example sentence is rejected (AC-03), and a Q&A card without a tag is rejected (AC-04).",
+      "files_hint": ["src/Application/ContentDecks/AddCard/"]
+    },
+    {
+      "id": "T8",
+      "title": "Implement the ForkBuiltInDeck eager deep-copy use case",
+      "layer": "app",
+      "deps": ["T3", "T4"],
+      "acs": ["AC-06"],
+      "dod": "Integration test edits a card in an unforked built-in deck and asserts a new owned deck is created as a deep, fully independent copy in one transaction while the built-in original is unchanged (AC-06, ADR-0002).",
+      "files_hint": ["src/Application/ContentDecks/ForkBuiltInDeck/"]
+    },
+    {
+      "id": "T9",
+      "title": "Implement EditDeck / EditCard use cases with ownership + concurrency",
+      "layer": "app",
+      "deps": ["T3", "T4", "T8"],
+      "acs": ["AC-05", "AC-10"],
+      "dod": "Integration tests assert a non-owner's edit is denied (AC-05), an owner's edit on a personal or previously-forked deck saves in place with no further fork (AC-10), and a stale row_version is rejected (ADR-0008).",
+      "files_hint": ["src/Application/ContentDecks/EditDeck/", "src/Application/ContentDecks/EditCard/"]
+    },
+    {
+      "id": "T10",
+      "title": "Implement DeleteDeck / DeleteCard use cases with delete guards",
+      "layer": "app",
+      "deps": ["T3"],
+      "acs": ["AC-05", "AC-07"],
+      "dod": "Integration tests assert deleting another User's deck or any built-in deck is denied (AC-05), deleting an owned deck that still has cards is blocked (AC-07), and an owned empty deck/card deletes successfully.",
+      "files_hint": ["src/Application/ContentDecks/DeleteDeck/", "src/Application/ContentDecks/DeleteCard/"]
+    },
+    {
+      "id": "T11",
+      "title": "Implement the account-deletion cascade handler",
+      "layer": "app",
+      "deps": ["T3"],
+      "acs": ["AC-08"],
+      "dod": "Integration test delivers a user.account_deleted.v1 event and asserts the account's decks/cards are soft-deleted and anonymized exactly once, including on a redelivered duplicate event_id (AC-08, ADR-0006).",
+      "files_hint": ["src/Application/ContentDecks/AccountDeletionCascade/"]
+    },
+    {
+      "id": "T12",
+      "title": "Implement the Deck endpoints (list/create/get/edit/delete)",
+      "layer": "ports",
+      "deps": ["T5", "T6", "T9", "T10"],
+      "acs": ["AC-01", "AC-05", "AC-06", "AC-07", "AC-09", "AC-10", "AC-11"],
+      "dod": "Contract tests assert listDecks, createDeck, getDeck, editDeck, and deleteDeck match contracts/openapi.yaml, including the ETag/If-Match header and ProblemDetails error shapes.",
+      "files_hint": ["src/Api/Decks/"]
+    },
+    {
+      "id": "T13",
+      "title": "Implement the Card endpoints (list/create/get/edit/delete)",
+      "layer": "ports",
+      "deps": ["T7", "T9", "T10"],
+      "acs": ["AC-02", "AC-03", "AC-04", "AC-05", "AC-06", "AC-10"],
+      "dod": "Contract tests assert listCards, createCard, getCard, editCard, and deleteCard match contracts/openapi.yaml, including the 422 validation and ProblemDetails error shapes.",
+      "files_hint": ["src/Api/Cards/"]
+    },
+    {
+      "id": "T14",
+      "title": "Wire the account-lifecycle consumer and compose DI in Program.cs",
+      "layer": "wiring",
+      "deps": ["T11", "T12", "T13"],
+      "acs": ["AC-08"],
+      "dod": "Integration test confirms the account-lifecycle consumer retries 3 times with backoff and routes to the dead-letter channel after exhausted retries, and AddApplication()/AddInfrastructure() compose cleanly in Program.cs.",
+      "files_hint": ["src/Api/Program.cs", "src/Api/EventConsumers/"]
+    },
+    {
+      "id": "T15",
+      "title": "Build the library browse/filter screen",
+      "layer": "ui",
+      "deps": ["T12"],
+      "acs": ["AC-09", "AC-11"],
+      "dod": "Vitest + RTL tests confirm the library screen shows curated decks when the caller has none of their own (AC-09) and filters by category and Technical/HR tag (AC-11).",
+      "files_hint": ["web/src/features/content-decks/library/"]
+    },
+    {
+      "id": "T16",
+      "title": "Build the deck editor (create + edit, fork confirmation)",
+      "layer": "ui",
+      "deps": ["T12"],
+      "acs": ["AC-01", "AC-06", "AC-10"],
+      "dod": "Vitest + RTL tests confirm the create-deck form submits AC-01's fields and the editor shows the 'saved to your copy' message on a built-in-deck fork (AC-06) versus the in-place save message (AC-10).",
+      "files_hint": ["web/src/features/content-decks/deck-editor/"]
+    },
+    {
+      "id": "T17",
+      "title": "Build the phrase card and Q&A card forms",
+      "layer": "ui",
+      "deps": ["T13"],
+      "acs": ["AC-02", "AC-03", "AC-04"],
+      "dod": "Vitest + RTL tests confirm the phrase card form blocks submission without an example sentence (AC-03) and the Q&A card form blocks submission without a Technical/HR tag (AC-04), surfacing the ProblemDetails message.",
+      "files_hint": ["web/src/features/content-decks/card-forms/"]
+    },
+    {
+      "id": "T18",
+      "title": "Build delete-guard and permission-denied UX",
+      "layer": "ui",
+      "deps": ["T12", "T13"],
+      "acs": ["AC-05", "AC-07"],
+      "dod": "Vitest + RTL tests confirm a delete attempt on a deck that still has cards shows the guard message (AC-07) and a not-owned/built-in delete attempt shows the permission-denied message (AC-05).",
+      "files_hint": ["web/src/features/content-decks/permission-ux/"]
+    },
+    {
+      "id": "T19",
+      "title": "Add the QG-1/QG-2 cross-cutting integration test suite",
+      "layer": "tests",
+      "deps": ["T9", "T10", "T11", "T12", "T13"],
+      "acs": ["AC-05", "AC-06", "AC-08"],
+      "dod": "The integration suite asserts QG-1 (a copy-on-edit fork never mutates the built-in original, checked on every edit path) and QG-2 (cross-tenant edit/delete and built-in-delete denial) pass in CI.",
+      "files_hint": ["tests/IntegrationTests/ContentDecks/"]
+    }
+  ]
+}
