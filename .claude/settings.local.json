@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -c \"import json,sys; json.load\\(open\\('docs/features/_scaffold/tasks.json'\\)\\); print\\('tasks.json: valid JSON'\\)\")",
+      "Bash(command -v mmdc)",
+      "Bash(node -e \"JSON.parse\\(require\\('fs'\\).readFileSync\\('docs/features/_scaffold/tasks.json','utf8'\\)\\); console.log\\('tasks.json: valid JSON'\\)\")",
+      "Bash(git add *)",
+      "Bash(git commit *)"
+    ]
+  }
+}

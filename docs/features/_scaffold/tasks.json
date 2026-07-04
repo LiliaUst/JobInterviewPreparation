@@ -1,0 +1,77 @@
+{
+  "slug": "_scaffold",
+  "tasks": [
+    {
+      "id": "S1",
+      "title": "Create the solution + clean-architecture project structure",
+      "layer": "scaffold",
+      "deps": [],
+      "acs": [],
+      "dod": "`dotnet build` succeeds on an empty solution: Lilia.sln with Domain, Application, Infrastructure, Api projects; Api references Application + Infrastructure, Application references Domain, Infrastructure references Domain; DI extensions AddApplication()/AddInfrastructure() composed in src/Api/Program.cs",
+      "files_hint": ["Lilia.sln", "src/Domain/", "src/Application/", "src/Infrastructure/", "src/Api/Program.cs"]
+    },
+    {
+      "id": "S2",
+      "title": "Scaffold the React + Vite + TypeScript frontend with Tailwind + shadcn/ui",
+      "layer": "scaffold",
+      "deps": [],
+      "acs": [],
+      "dod": "`npm run build` succeeds in web/; Vite + TS configured, Tailwind wired (tailwind.config.ts + index.css with token CSS vars), shadcn/ui initialized with at least a Button primitive under web/src/components/ui/, TanStack Query + React Router installed",
+      "files_hint": ["web/package.json", "web/vite.config.ts", "web/tailwind.config.ts", "web/src/index.css", "web/src/components/ui/", "web/src/main.tsx"]
+    },
+    {
+      "id": "S3",
+      "title": "Wire the backend test harness + a boot smoke test",
+      "layer": "scaffold",
+      "deps": ["S1"],
+      "acs": [],
+      "dod": "`dotnet test` runs green: tests/UnitTests (xUnit, no I/O) and tests/IntegrationTests (xUnit + Testcontainers for SQL Server) projects exist; an integration smoke test boots the Api via WebApplicationFactory and asserts a health endpoint returns 200",
+      "files_hint": ["tests/UnitTests/", "tests/IntegrationTests/", "src/Api/Program.cs"]
+    },
+    {
+      "id": "S4",
+      "title": "Wire the frontend test harness + a smoke test",
+      "layer": "scaffold",
+      "deps": ["S2"],
+      "acs": [],
+      "dod": "`npm run test` runs green in web/: Vitest + React Testing Library configured; one smoke test renders the app root without error",
+      "files_hint": ["web/vitest.config.ts", "web/src/App.test.tsx"]
+    },
+    {
+      "id": "S5",
+      "title": "Set up EF Core + SQL Server DbContext + an initial migration",
+      "layer": "scaffold",
+      "deps": ["S1"],
+      "acs": [],
+      "dod": "EF Core DbContext registered in Infrastructure against SQL Server; `dotnet ef migrations add InitialCreate` produced; the migration applies and reverts cleanly (verified against a Testcontainers SQL Server or local instance)",
+      "files_hint": ["src/Infrastructure/Persistence/AppDbContext.cs", "src/Infrastructure/Migrations/"]
+    },
+    {
+      "id": "S6",
+      "title": "Add ProblemDetails error handling + a health endpoint",
+      "layer": "scaffold",
+      "deps": ["S1"],
+      "acs": [],
+      "dod": "ASP.NET Core exception-handling middleware returns RFC 7807 ProblemDetails for unhandled errors; a GET /health endpoint returns 200; both covered by the S3 smoke test",
+      "files_hint": ["src/Api/Program.cs", "src/Api/Endpoints/HealthEndpoint.cs"]
+    },
+    {
+      "id": "S7",
+      "title": "Add the CI workflow (build + test + lint for both stacks)",
+      "layer": "scaffold",
+      "deps": ["S3", "S4"],
+      "acs": [],
+      "dod": "one GitHub Actions workflow is valid and runs: dotnet build + dotnet test + dotnet format --verify-no-changes for the backend, and npm ci + npm run build + npm run test + npm run lint for web/; commands match the detected toolchain",
+      "files_hint": [".github/workflows/ci.yml"]
+    },
+    {
+      "id": "S8",
+      "title": "Write CLAUDE.md from the chosen conventions",
+      "layer": "scaffold",
+      "deps": ["S1", "S2"],
+      "acs": [],
+      "dod": "CLAUDE.md documents the layered backend + React frontend conventions, commands, ID strategy (GUID v7), error envelope (ProblemDetails), and test layout — reflecting docs/architecture-map.md",
+      "files_hint": ["CLAUDE.md"]
+    }
+  ]
+}
